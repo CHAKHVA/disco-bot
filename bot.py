@@ -95,6 +95,104 @@ async def about_slash(interaction: discord.Interaction):
     await interaction.response.send_message(embed=embed)
 
 
+@bot.command(name="join")
+async def join_prefix(ctx):
+    if not ctx.author.voice:
+        await ctx.send("❌ You need to be in a voice channel to use this command!")
+        return
+
+    voice_channel = ctx.author.voice.channel
+
+    if ctx.voice_client:
+        if ctx.voice_client.channel == voice_channel:
+            await ctx.send(f"🔊 I'm already connected to {voice_channel.name}!")
+            return
+        else:
+            await ctx.voice_client.move_to(voice_channel)
+            await ctx.send(f"🔄 Moved to {voice_channel.name}!")
+            return
+
+    try:
+        await voice_channel.connect()
+        await ctx.send(f"🔊 Connected to {voice_channel.name}!")
+    except Exception as e:
+        await ctx.send(f"❌ Failed to connect to voice channel: {str(e)}")
+
+
+@bot.tree.command(name="join", description="Join your voice channel")
+async def join_slash(interaction: discord.Interaction):
+    if not interaction.user.voice:
+        await interaction.response.send_message(
+            "❌ You need to be in a voice channel to use this command!"
+        )
+        return
+
+    voice_channel = interaction.user.voice.channel
+
+    if interaction.guild.voice_client:
+        if interaction.guild.voice_client.channel == voice_channel:
+            await interaction.response.send_message(
+                f"🔊 I'm already connected to {voice_channel.name}!"
+            )
+            return
+        else:
+            await interaction.guild.voice_client.move_to(voice_channel)
+            await interaction.response.send_message(
+                f"🔄 Moved to {voice_channel.name}!"
+            )
+            return
+
+    try:
+        await voice_channel.connect()
+        await interaction.response.send_message(
+            f"🔊 Connected to {voice_channel.name}!"
+        )
+    except Exception as e:
+        await interaction.response.send_message(
+            f"❌ Failed to connect to voice channel: {str(e)}"
+        )
+
+
+@bot.command(name="leave")
+async def leave_prefix(ctx):
+    if not ctx.voice_client:
+        await ctx.send("❌ I'm not connected to any voice channel!")
+        return
+
+    try:
+        channel_name = ctx.voice_client.channel.name
+        await ctx.voice_client.disconnect()
+        await ctx.send(f"👋 Disconnected from {channel_name}!")
+    except Exception as e:
+        await ctx.send(f"❌ Failed to disconnect: {str(e)}")
+
+
+@bot.tree.command(name="leave", description="Leave the current voice channel")
+async def leave_slash(interaction: discord.Interaction):
+    if not interaction.guild.voice_client:
+        await interaction.response.send_message(
+            "❌ I'm not connected to any voice channel!"
+        )
+        return
+
+    try:
+        channel_name = interaction.guild.voice_client.channel.name
+        await interaction.guild.voice_client.disconnect()
+        await interaction.response.send_message(f"👋 Disconnected from {channel_name}!")
+    except Exception as e:
+        await interaction.response.send_message(f"❌ Failed to disconnect: {str(e)}")
+
+
+def get_user_voice_channel(user):
+    if user.voice and user.voice.channel:
+        return user.voice.channel
+    return None
+
+
+def is_bot_in_voice(guild):
+    return guild.voice_client is not None
+
+
 @bot.event
 async def on_command_error(ctx, error):
     if isinstance(error, commands.CommandNotFound):
