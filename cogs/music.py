@@ -209,6 +209,101 @@ class Music(commands.Cog):
         except Exception as e:
             await interaction.followup.send(f"❌ Error playing song: {str(e)}")
 
+    @commands.command(name="pause")
+    async def pause_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        if not ctx.voice_client.is_playing():
+            await ctx.send("❌ Nothing is currently playing!")
+            return
+
+        if ctx.voice_client.is_paused():
+            await ctx.send("❌ Audio is already paused!")
+            return
+
+        ctx.voice_client.pause()
+        await ctx.send("⏸️ Audio paused!")
+
+    @app_commands.command(name="pause", description="Pause the currently playing audio")
+    async def pause_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        if not interaction.guild.voice_client.is_playing():
+            await interaction.response.send_message("❌ Nothing is currently playing!")
+            return
+
+        if interaction.guild.voice_client.is_paused():
+            await interaction.response.send_message("❌ Audio is already paused!")
+            return
+
+        interaction.guild.voice_client.pause()
+        await interaction.response.send_message("⏸️ Audio paused!")
+
+    @commands.command(name="resume")
+    async def resume_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        if not ctx.voice_client.is_paused():
+            await ctx.send("❌ Audio is not paused!")
+            return
+
+        ctx.voice_client.resume()
+        await ctx.send("▶️ Audio resumed!")
+
+    @app_commands.command(name="resume", description="Resume the paused audio")
+    async def resume_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        if not interaction.guild.voice_client.is_paused():
+            await interaction.response.send_message("❌ Audio is not paused!")
+            return
+
+        interaction.guild.voice_client.resume()
+        await interaction.response.send_message("▶️ Audio resumed!")
+
+    @commands.command(name="stop")
+    async def stop_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        if not ctx.voice_client.is_playing() and not ctx.voice_client.is_paused():
+            await ctx.send("❌ Nothing is currently playing!")
+            return
+
+        ctx.voice_client.stop()
+        await ctx.send("⏹️ Audio stopped!")
+
+    @app_commands.command(name="stop", description="Stop the currently playing audio")
+    async def stop_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        if (
+            not interaction.guild.voice_client.is_playing()
+            and not interaction.guild.voice_client.is_paused()
+        ):
+            await interaction.response.send_message("❌ Nothing is currently playing!")
+            return
+
+        interaction.guild.voice_client.stop()
+        await interaction.response.send_message("⏹️ Audio stopped!")
+
 
 async def setup(bot: commands.Bot):
     await bot.add_cog(Music(bot))
