@@ -1,10 +1,12 @@
 import discord
-from discord.ext import commands
 from discord import app_commands
+from discord.ext import commands
+
+from main import MusicBot
 
 
 class General(commands.Cog):
-    def __init__(self, bot: commands.Bot):
+    def __init__(self, bot: MusicBot):
         self.bot = bot
 
     @commands.command(name="ping")
@@ -48,5 +50,5 @@ class General(commands.Cog):
         await interaction.response.send_message(embed=embed)
 
 
-async def setup(bot: commands.Bot):
+async def setup(bot: MusicBot):
     await bot.add_cog(General(bot))
