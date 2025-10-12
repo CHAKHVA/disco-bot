@@ -1,4 +1,8 @@
+import random
 import re
+from collections import deque
+from dataclasses import dataclass
+from typing import Dict, Optional
 
 import discord
 import yt_dlp
@@ -25,9 +29,59 @@ FFMPEG_OPTIONS = {
 }
 
 
+@dataclass
+class Song:
+    title: str
+    url: str
+    requester: discord.Member
+    duration: Optional[int] = None
+
+    def __post_init__(self):
+        # Ensure title is never None
+        if self.title is None:
+            self.title = "Unknown"
+
+
 class Music(commands.Cog):
     def __init__(self, bot: commands.Bot):
         self.bot = bot
+        # Dictionary to store queues for each voice channel (key: channel_id, value: deque of Songs)
+        self.queues: Dict[int, deque] = {}
+        # Dictionary to track currently playing songs (key: channel_id, value: Song)
+        self.now_playing: Dict[int, Optional[Song]] = {}
+
+    def get_queue(self, channel_id: int) -> deque:
+        """Get or create a queue for a voice channel"""
+        if channel_id not in self.queues:
+            self.queues[channel_id] = deque()
+        return self.queues[channel_id]
+
+    def clear_queue(self, channel_id: int):
+        """Clear queue and now playing for a voice channel"""
+        if channel_id in self.queues:
+            self.queues[channel_id].clear()
+        self.now_playing[channel_id] = None
+
+    def play_next(self, channel_id: int, voice_client):
+        """Play the next song in the queue"""
+        queue = self.get_queue(channel_id)
+
+        if queue:
+            song = queue.popleft()
+            self.now_playing[channel_id] = song
+
+            def after_playing(error):
+                if error:
+                    print(f"Player error: {error}")
+                # Play next song after current one finishes
+                self.play_next(channel_id, voice_client)
+
+            voice_client.play(
+                discord.FFmpegPCMAudio(song.url, **FFMPEG_OPTIONS), after=after_playing
+            )
+        else:
+            # No more songs in queue
+            self.now_playing[channel_id] = None
 
     @commands.command(name="join")
     async def join_prefix(self, ctx: commands.Context):
@@ -93,6 +147,9 @@ class Music(commands.Cog):
 
         try:
             channel_name = ctx.voice_client.channel.name
+            channel_id = ctx.voice_client.channel.id
+            # Clear the queue when leaving
+            self.clear_queue(channel_id)
             await ctx.voice_client.disconnect()
             await ctx.send(f"👋 Disconnected from {channel_name}!")
         except Exception as e:
@@ -108,6 +165,9 @@ class Music(commands.Cog):
 
         try:
             channel_name = interaction.guild.voice_client.channel.name
+            channel_id = interaction.guild.voice_client.channel.id
+            # Clear the queue when leaving
+            self.clear_queue(channel_id)
             await interaction.guild.voice_client.disconnect()
             await interaction.response.send_message(
                 f"👋 Disconnected from {channel_name}!"
@@ -146,13 +206,47 @@ class Music(commands.Cog):
                     info = info["entries"][0]
 
                 URL = info.get("url")
+                title = info.get("title", "Unknown")
+                duration = info.get("duration")
+
                 if not URL:
                     await ctx.send("❌ Could not find a playable URL.")
                     return
 
+                # Create song object
+                song = Song(
+                    title=title or "Unknown",
+                    url=URL,
+                    requester=ctx.author,
+                    duration=duration,
+                )
+
                 if ctx.voice_client:
-                    ctx.voice_client.play(discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS))
-                    await ctx.send(f"🎵 Now playing: {info.get('title')}")
+                    channel_id = ctx.voice_client.channel.id
+                    queue = self.get_queue(channel_id)
+
+                    if ctx.voice_client.is_playing() or ctx.voice_client.is_paused():
+                        # Add to queue if something is already playing
+                        queue.append(song)
+                        position = len(queue)
+                        await ctx.send(
+                            f"📝 Added to queue (Position #{position}): **{title}**"
+                        )
+                    else:
+                        # Play immediately if nothing is playing
+                        self.now_playing[channel_id] = song
+
+                        def after_playing(error):
+                            if error:
+                                print(f"Player error: {error}")
+                            # Play next song after current one finishes
+                            self.play_next(channel_id, ctx.voice_client)
+
+                        ctx.voice_client.play(
+                            discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS),
+                            after=after_playing,
+                        )
+                        await ctx.send(f"🎵 Now playing: **{title}**")
 
         except Exception as e:
             await ctx.send(f"❌ Error playing song: {str(e)}")
@@ -194,17 +288,50 @@ class Music(commands.Cog):
                     info = info["entries"][0]
 
                 URL = info.get("url")
+                title = info.get("title", "Unknown")
+                duration = info.get("duration")
+
                 if not URL:
                     await interaction.followup.send("❌ Could not find a playable URL.")
                     return
 
+                # Create song object
+                song = Song(
+                    title=title or "Unknown",
+                    url=URL,
+                    requester=interaction.user,
+                    duration=duration,
+                )
+
                 if interaction.guild.voice_client:
-                    interaction.guild.voice_client.play(
-                        discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS)
-                    )
-                    await interaction.followup.send(
-                        f"🎵 Now playing: {info.get('title')}"
-                    )
+                    channel_id = interaction.guild.voice_client.channel.id
+                    queue = self.get_queue(channel_id)
+
+                    if (
+                        interaction.guild.voice_client.is_playing()
+                        or interaction.guild.voice_client.is_paused()
+                    ):
+                        # Add to queue if something is already playing
+                        queue.append(song)
+                        position = len(queue)
+                        await interaction.followup.send(
+                            f"📝 Added to queue (Position #{position}): **{title}**"
+                        )
+                    else:
+                        # Play immediately if nothing is playing
+                        self.now_playing[channel_id] = song
+
+                        def after_playing(error):
+                            if error:
+                                print(f"Player error: {error}")
+                            # Play next song after current one finishes
+                            self.play_next(channel_id, interaction.guild.voice_client)
+
+                        interaction.guild.voice_client.play(
+                            discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS),
+                            after=after_playing,
+                        )
+                        await interaction.followup.send(f"🎵 Now playing: **{title}**")
 
         except Exception as e:
             await interaction.followup.send(f"❌ Error playing song: {str(e)}")
@@ -283,8 +410,11 @@ class Music(commands.Cog):
             await ctx.send("❌ Nothing is currently playing!")
             return
 
+        # Clear the queue and stop playback
+        channel_id = ctx.voice_client.channel.id
+        self.clear_queue(channel_id)
         ctx.voice_client.stop()
-        await ctx.send("⏹️ Audio stopped!")
+        await ctx.send("⏹️ Audio stopped and queue cleared!")
 
     @app_commands.command(name="stop", description="Stop the currently playing audio")
     async def stop_slash(self, interaction: discord.Interaction):
@@ -301,8 +431,445 @@ class Music(commands.Cog):
             await interaction.response.send_message("❌ Nothing is currently playing!")
             return
 
+        # Clear the queue and stop playback
+        channel_id = interaction.guild.voice_client.channel.id
+        self.clear_queue(channel_id)
         interaction.guild.voice_client.stop()
-        await interaction.response.send_message("⏹️ Audio stopped!")
+        await interaction.response.send_message("⏹️ Audio stopped and queue cleared!")
+
+    @commands.command(name="queue")
+    async def queue_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        channel_id = ctx.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+        current_song = self.now_playing.get(channel_id)
+
+        if not current_song and not queue:
+            await ctx.send("📝 The queue is empty!")
+            return
+
+        embed = discord.Embed(title="🎵 Music Queue", color=0x00FF00)
+
+        # Show currently playing song
+        if current_song:
+            duration_str = (
+                f" ({current_song.duration // 60}:{current_song.duration % 60:02d})"
+                if current_song.duration
+                else ""
+            )
+            embed.add_field(
+                name="🎵 Now Playing",
+                value=f"**{current_song.title}**{duration_str}\nRequested by: {current_song.requester.mention}",
+                inline=False,
+            )
+
+        # Show queue
+        if queue:
+            queue_text = ""
+            for i, song in enumerate(list(queue)[:10], 1):  # Show first 10 songs
+                duration_str = (
+                    f" ({song.duration // 60}:{song.duration % 60:02d})"
+                    if song.duration
+                    else ""
+                )
+                queue_text += f"{i}. **{song.title}**{duration_str}\n   Requested by: {song.requester.mention}\n"
+
+            embed.add_field(
+                name=f"📝 Up Next ({len(queue)} songs)",
+                value=queue_text if queue_text else "Queue is empty",
+                inline=False,
+            )
+
+            if len(queue) > 10:
+                embed.add_field(
+                    name="", value=f"... and {len(queue) - 10} more songs", inline=False
+                )
+
+        await ctx.send(embed=embed)
+
+    @app_commands.command(name="queue", description="Show the current music queue")
+    async def queue_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        channel_id = interaction.guild.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+        current_song = self.now_playing.get(channel_id)
+
+        if not current_song and not queue:
+            await interaction.response.send_message("📝 The queue is empty!")
+            return
+
+        embed = discord.Embed(title="🎵 Music Queue", color=0x00FF00)
+
+        # Show currently playing song
+        if current_song:
+            duration_str = (
+                f" ({current_song.duration // 60}:{current_song.duration % 60:02d})"
+                if current_song.duration
+                else ""
+            )
+            embed.add_field(
+                name="🎵 Now Playing",
+                value=f"**{current_song.title}**{duration_str}\nRequested by: {current_song.requester.mention}",
+                inline=False,
+            )
+
+        # Show queue
+        if queue:
+            queue_text = ""
+            for i, song in enumerate(list(queue)[:10], 1):  # Show first 10 songs
+                duration_str = (
+                    f" ({song.duration // 60}:{song.duration % 60:02d})"
+                    if song.duration
+                    else ""
+                )
+                queue_text += f"{i}. **{song.title}**{duration_str}\n   Requested by: {song.requester.mention}\n"
+
+            embed.add_field(
+                name=f"📝 Up Next ({len(queue)} songs)",
+                value=queue_text if queue_text else "Queue is empty",
+                inline=False,
+            )
+
+            if len(queue) > 10:
+                embed.add_field(
+                    name="", value=f"... and {len(queue) - 10} more songs", inline=False
+                )
+
+        await interaction.response.send_message(embed=embed)
+
+    @commands.command(name="skip")
+    async def skip_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        if not ctx.voice_client.is_playing() and not ctx.voice_client.is_paused():
+            await ctx.send("❌ Nothing is currently playing!")
+            return
+
+        channel_id = ctx.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+        current_song = self.now_playing.get(channel_id)
+
+        if current_song:
+            # Stop current song, which will trigger the after callback to play next
+            ctx.voice_client.stop()
+
+            if queue:
+                await ctx.send(
+                    f"⏭️ Skipped **{current_song.title}** - Playing next song..."
+                )
+            else:
+                await ctx.send(f"⏭️ Skipped **{current_song.title}** - Queue is empty!")
+        else:
+            await ctx.send("❌ Nothing is currently playing!")
+
+    @app_commands.command(name="skip", description="Skip the currently playing song")
+    async def skip_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        if (
+            not interaction.guild.voice_client.is_playing()
+            and not interaction.guild.voice_client.is_paused()
+        ):
+            await interaction.response.send_message("❌ Nothing is currently playing!")
+            return
+
+        channel_id = interaction.guild.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+        current_song = self.now_playing.get(channel_id)
+
+        if current_song:
+            # Stop current song, which will trigger the after callback to play next
+            interaction.guild.voice_client.stop()
+
+            if queue:
+                await interaction.response.send_message(
+                    f"⏭️ Skipped **{current_song.title}** - Playing next song..."
+                )
+            else:
+                await interaction.response.send_message(
+                    f"⏭️ Skipped **{current_song.title}** - Queue is empty!"
+                )
+        else:
+            await interaction.response.send_message("❌ Nothing is currently playing!")
+
+    @commands.command(name="nowplaying", aliases=["np"])
+    async def nowplaying_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        channel_id = ctx.voice_client.channel.id
+        current_song = self.now_playing.get(channel_id)
+
+        if not current_song:
+            await ctx.send("❌ Nothing is currently playing!")
+            return
+
+        embed = discord.Embed(
+            title="🎵 Now Playing",
+            color=0x1DB954,
+        )
+
+        # Song title
+        embed.add_field(name="Title", value=f"**{current_song.title}**", inline=False)
+
+        # Duration if available
+        if current_song.duration:
+            minutes = current_song.duration // 60
+            seconds = current_song.duration % 60
+            duration_str = f"{minutes}:{seconds:02d}"
+            embed.add_field(name="Duration", value=duration_str, inline=True)
+
+        # Requester
+        embed.add_field(
+            name="Requested by", value=current_song.requester.mention, inline=True
+        )
+
+        # Player status
+        status = "⏸️ Paused" if ctx.voice_client.is_paused() else "▶️ Playing"
+        embed.add_field(name="Status", value=status, inline=True)
+
+        # Queue info
+        queue = self.get_queue(channel_id)
+        if queue:
+            embed.add_field(
+                name="Up Next",
+                value=f"{len(queue)} song{'s' if len(queue) != 1 else ''} in queue",
+                inline=True,
+            )
+
+        embed.set_footer(text="Use !queue to see the full queue")
+
+        await ctx.send(embed=embed)
+
+    @app_commands.command(
+        name="nowplaying",
+        description="Show information about the currently playing song",
+    )
+    async def nowplaying_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        channel_id = interaction.guild.voice_client.channel.id
+        current_song = self.now_playing.get(channel_id)
+
+        if not current_song:
+            await interaction.response.send_message("❌ Nothing is currently playing!")
+            return
+
+        embed = discord.Embed(
+            title="🎵 Now Playing",
+            color=0x1DB954,
+        )
+
+        # Song title
+        embed.add_field(name="Title", value=f"**{current_song.title}**", inline=False)
+
+        # Duration if available
+        if current_song.duration:
+            minutes = current_song.duration // 60
+            seconds = current_song.duration % 60
+            duration_str = f"{minutes}:{seconds:02d}"
+            embed.add_field(name="Duration", value=duration_str, inline=True)
+
+        # Requester
+        embed.add_field(
+            name="Requested by", value=current_song.requester.mention, inline=True
+        )
+
+        # Player status
+        status = (
+            "⏸️ Paused" if interaction.guild.voice_client.is_paused() else "▶️ Playing"
+        )
+        embed.add_field(name="Status", value=status, inline=True)
+
+        # Queue info
+        queue = self.get_queue(channel_id)
+        if queue:
+            embed.add_field(
+                name="Up Next",
+                value=f"{len(queue)} song{'s' if len(queue) != 1 else ''} in queue",
+                inline=True,
+            )
+
+        embed.set_footer(text="Use /queue to see the full queue")
+
+        await interaction.response.send_message(embed=embed)
+
+    @commands.command(name="shuffle")
+    async def shuffle_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        channel_id = ctx.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+
+        if len(queue) < 2:
+            await ctx.send("❌ Need at least 2 songs in the queue to shuffle!")
+            return
+
+        # Convert deque to list, shuffle, then convert back to deque
+        queue_list = list(queue)
+        random.shuffle(queue_list)
+
+        # Clear and repopulate the queue
+        queue.clear()
+        queue.extend(queue_list)
+
+        await ctx.send(f"🔀 Shuffled {len(queue_list)} songs in the queue!")
+
+    @app_commands.command(name="shuffle", description="Shuffle the songs in the queue")
+    async def shuffle_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        channel_id = interaction.guild.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+
+        if len(queue) < 2:
+            await interaction.response.send_message(
+                "❌ Need at least 2 songs in the queue to shuffle!"
+            )
+            return
+
+        # Convert deque to list, shuffle, then convert back to deque
+        queue_list = list(queue)
+        random.shuffle(queue_list)
+
+        # Clear and repopulate the queue
+        queue.clear()
+        queue.extend(queue_list)
+
+        await interaction.response.send_message(
+            f"🔀 Shuffled {len(queue_list)} songs in the queue!"
+        )
+
+    @commands.command(name="remove", aliases=["rm"])
+    async def remove_prefix(self, ctx: commands.Context, position: int):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        channel_id = ctx.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+
+        if not queue:
+            await ctx.send("❌ The queue is empty!")
+            return
+
+        if position < 1 or position > len(queue):
+            await ctx.send(
+                f"❌ Invalid position! Choose a number between 1 and {len(queue)}"
+            )
+            return
+
+        # Convert to 0-based index
+        index = position - 1
+        queue_list = list(queue)
+        removed_song = queue_list.pop(index)
+
+        # Clear and repopulate the queue
+        queue.clear()
+        queue.extend(queue_list)
+
+        await ctx.send(f"🗑️ Removed **{removed_song.title}** from position {position}")
+
+    @app_commands.command(
+        name="remove", description="Remove a song from the queue by position"
+    )
+    async def remove_slash(self, interaction: discord.Interaction, position: int):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        channel_id = interaction.guild.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+
+        if not queue:
+            await interaction.response.send_message("❌ The queue is empty!")
+            return
+
+        if position < 1 or position > len(queue):
+            await interaction.response.send_message(
+                f"❌ Invalid position! Choose a number between 1 and {len(queue)}"
+            )
+            return
+
+        # Convert to 0-based index
+        index = position - 1
+        queue_list = list(queue)
+        removed_song = queue_list.pop(index)
+
+        # Clear and repopulate the queue
+        queue.clear()
+        queue.extend(queue_list)
+
+        await interaction.response.send_message(
+            f"🗑️ Removed **{removed_song.title}** from position {position}"
+        )
+
+    @commands.command(name="clear")
+    async def clear_prefix(self, ctx: commands.Context):
+        if not ctx.voice_client:
+            await ctx.send("❌ I'm not connected to any voice channel!")
+            return
+
+        channel_id = ctx.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+
+        if not queue:
+            await ctx.send("❌ The queue is already empty!")
+            return
+
+        queue_size = len(queue)
+        queue.clear()
+        await ctx.send(
+            f"🧹 Cleared {queue_size} song{'s' if queue_size != 1 else ''} from the queue!"
+        )
+
+    @app_commands.command(name="clear", description="Clear all songs from the queue")
+    async def clear_slash(self, interaction: discord.Interaction):
+        if not interaction.guild.voice_client:
+            await interaction.response.send_message(
+                "❌ I'm not connected to any voice channel!"
+            )
+            return
+
+        channel_id = interaction.guild.voice_client.channel.id
+        queue = self.get_queue(channel_id)
+
+        if not queue:
+            await interaction.response.send_message("❌ The queue is already empty!")
+            return
+
+        queue_size = len(queue)
+        queue.clear()
+        await interaction.response.send_message(
+            f"🧹 Cleared {queue_size} song{'s' if queue_size != 1 else ''} from the queue!"
+        )
 
 
 async def setup(bot: commands.Bot):
