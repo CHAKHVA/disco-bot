@@ -68,15 +68,16 @@ bot = MusicBot()
 
 @bot.event
 async def on_ready():
-    print(f"\n🎵 {BOT_NAME} v{BOT_VERSION} is now online!")
-    print(f"Bot: {bot.user.name} (ID: {bot.user.id})")
-    print(f"Connected to {len(bot.guilds)} server(s)")
-    print(f"Prefix: {BOT_PREFIX}")
-    print("-" * 40)
+    if bot.user:
+        print(f"\n🎵 {BOT_NAME} v{BOT_VERSION} is now online!")
+        print(f"Bot: {bot.user.name} (ID: {bot.user.id})")
+        print(f"Connected to {len(bot.guilds)} server(s)")
+        print(f"Prefix: {BOT_PREFIX}")
+        print("-" * 40)
 
 
 @bot.event
-async def on_command_error(ctx, error):
+async def on_command_error(ctx: commands.Context, error: commands.CommandError):
     if isinstance(error, commands.CommandNotFound):
         await ctx.send(
             f"❌ Command not found. Use `{BOT_PREFIX}help` for available commands."
