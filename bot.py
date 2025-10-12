@@ -1,8 +1,8 @@
 import os
-
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
+import platform
 
 load_dotenv()
 
@@ -16,6 +16,25 @@ BOT_NAME = "Disco Bot"
 BOT_VERSION = "1.0.0"
 BOT_DEVELOPER = "Aleksandre Chakhvashvili"
 
+if not discord.opus.is_loaded():
+    try:
+        system = platform.system()
+        if system == "Darwin":
+            discord.opus.load_opus("/opt/homebrew/lib/libopus.0.dylib")
+        elif system == "Linux":
+            try:
+                discord.opus.load_opus("libopus.so.0")
+            except discord.opus.OpusNotLoaded:
+                discord.opus.load_opus("/usr/lib/x86_64-linux-gnu/libopus.so.0")
+    except discord.opus.OpusNotLoaded:
+        print(
+            "Opus library could not be loaded. Voice functionality will not be available."
+        )
+        print(
+            "Please make sure the opus library is installed and in your system's PATH."
+        )
+
+
 intents = discord.Intents.default()
 intents.message_content = True
 intents.voice_states = True
@@ -28,8 +47,15 @@ class MusicBot(commands.Bot):
             intents=intents,
             help_command=None,
         )
+        self.BOT_NAME = BOT_NAME
+        self.BOT_VERSION = BOT_VERSION
+        self.BOT_DEVELOPER = BOT_DEVELOPER
+        self.BOT_PREFIX = BOT_PREFIX
 
     async def setup_hook(self):
+        for filename in os.listdir("./cogs"):
+            if filename.endswith(".py"):
+                await self.load_extension(f"cogs.{filename[:-3]}")
         try:
             synced = await self.tree.sync()
             print(f"Synced {len(synced)} slash command(s)")
@@ -47,150 +73,6 @@ async def on_ready():
     print(f"Connected to {len(bot.guilds)} server(s)")
     print(f"Prefix: {BOT_PREFIX}")
     print("-" * 40)
-
-
-@bot.command(name="ping")
-async def ping_prefix(ctx):
-    latency = round(bot.latency * 1000)
-    await ctx.send(f"🏓 Pong! Latency: {latency}ms")
-
-
-@bot.tree.command(name="ping", description="Show bot latency")
-async def ping_slash(interaction: discord.Interaction):
-    latency = round(bot.latency * 1000)
-    await interaction.response.send_message(f"🏓 Pong! Latency: {latency}ms")
-
-
-@bot.command(name="about")
-async def about_prefix(ctx):
-    embed = discord.Embed(
-        title=f"About {BOT_NAME}",
-        description="A Python-based Discord music bot for playing YouTube music!",
-        color=discord.Color.blue(),
-    )
-    embed.add_field(name="Version", value=BOT_VERSION, inline=True)
-    embed.add_field(name="Developer", value=BOT_DEVELOPER, inline=True)
-    embed.add_field(name="Language", value="Python", inline=True)
-    embed.add_field(name="Library", value="discord.py", inline=True)
-    embed.add_field(name="Prefix", value=BOT_PREFIX, inline=True)
-    embed.add_field(name="Servers", value=len(bot.guilds), inline=True)
-
-    await ctx.send(embed=embed)
-
-
-@bot.tree.command(name="about", description="Show bot information")
-async def about_slash(interaction: discord.Interaction):
-    embed = discord.Embed(
-        title=f"About {BOT_NAME}",
-        description="A Python-based Discord music bot for playing YouTube music!",
-        color=discord.Color.blue(),
-    )
-    embed.add_field(name="Version", value=BOT_VERSION, inline=True)
-    embed.add_field(name="Developer", value=BOT_DEVELOPER, inline=True)
-    embed.add_field(name="Language", value="Python", inline=True)
-    embed.add_field(name="Library", value="discord.py", inline=True)
-    embed.add_field(name="Prefix", value=BOT_PREFIX, inline=True)
-    embed.add_field(name="Servers", value=len(bot.guilds), inline=True)
-
-    await interaction.response.send_message(embed=embed)
-
-
-@bot.command(name="join")
-async def join_prefix(ctx):
-    if not ctx.author.voice:
-        await ctx.send("❌ You need to be in a voice channel to use this command!")
-        return
-
-    voice_channel = ctx.author.voice.channel
-
-    if ctx.voice_client:
-        if ctx.voice_client.channel == voice_channel:
-            await ctx.send(f"🔊 I'm already connected to {voice_channel.name}!")
-            return
-        else:
-            await ctx.voice_client.move_to(voice_channel)
-            await ctx.send(f"🔄 Moved to {voice_channel.name}!")
-            return
-
-    try:
-        await voice_channel.connect()
-        await ctx.send(f"🔊 Connected to {voice_channel.name}!")
-    except Exception as e:
-        await ctx.send(f"❌ Failed to connect to voice channel: {str(e)}")
-
-
-@bot.tree.command(name="join", description="Join your voice channel")
-async def join_slash(interaction: discord.Interaction):
-    if not interaction.user.voice:
-        await interaction.response.send_message(
-            "❌ You need to be in a voice channel to use this command!"
-        )
-        return
-
-    voice_channel = interaction.user.voice.channel
-
-    if interaction.guild.voice_client:
-        if interaction.guild.voice_client.channel == voice_channel:
-            await interaction.response.send_message(
-                f"🔊 I'm already connected to {voice_channel.name}!"
-            )
-            return
-        else:
-            await interaction.guild.voice_client.move_to(voice_channel)
-            await interaction.response.send_message(
-                f"🔄 Moved to {voice_channel.name}!"
-            )
-            return
-
-    try:
-        await voice_channel.connect()
-        await interaction.response.send_message(
-            f"🔊 Connected to {voice_channel.name}!"
-        )
-    except Exception as e:
-        await interaction.response.send_message(
-            f"❌ Failed to connect to voice channel: {str(e)}"
-        )
-
-
-@bot.command(name="leave")
-async def leave_prefix(ctx):
-    if not ctx.voice_client:
-        await ctx.send("❌ I'm not connected to any voice channel!")
-        return
-
-    try:
-        channel_name = ctx.voice_client.channel.name
-        await ctx.voice_client.disconnect()
-        await ctx.send(f"👋 Disconnected from {channel_name}!")
-    except Exception as e:
-        await ctx.send(f"❌ Failed to disconnect: {str(e)}")
-
-
-@bot.tree.command(name="leave", description="Leave the current voice channel")
-async def leave_slash(interaction: discord.Interaction):
-    if not interaction.guild.voice_client:
-        await interaction.response.send_message(
-            "❌ I'm not connected to any voice channel!"
-        )
-        return
-
-    try:
-        channel_name = interaction.guild.voice_client.channel.name
-        await interaction.guild.voice_client.disconnect()
-        await interaction.response.send_message(f"👋 Disconnected from {channel_name}!")
-    except Exception as e:
-        await interaction.response.send_message(f"❌ Failed to disconnect: {str(e)}")
-
-
-def get_user_voice_channel(user):
-    if user.voice and user.voice.channel:
-        return user.voice.channel
-    return None
-
-
-def is_bot_in_voice(guild):
-    return guild.voice_client is not None
 
 
 @bot.event
@@ -214,4 +96,5 @@ if __name__ == "__main__":
     except discord.LoginFailure:
         print("❌ Invalid bot token. Please check your .env file.")
     except Exception as e:
+        print(f"❌ An error occurred: {e}")
         print(f"❌ An error occurred: {e}")
