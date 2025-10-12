@@ -1,13 +1,21 @@
+import re
+
 import discord
-from discord.ext import commands
-from discord import app_commands
 import yt_dlp
+from discord import app_commands
+from discord.ext import commands
+
+URL_REGEX = r"^(https?|ftp)://[^\s/$.?#].[^\s]*$"
+
+
+def is_url(string):
+    return re.match(URL_REGEX, string) is not None
+
 
 YDL_OPTIONS = {
     "format": "bestaudio/best",
     "noplaylist": True,
     "quiet": True,
-    "default_search": "auto",
     "source_address": "0.0.0.0",
 }
 
@@ -110,8 +118,8 @@ class Music(commands.Cog):
             )
 
     @commands.command(name="play")
-    async def play_prefix(self, ctx: commands.Context, *, url: str):
-        if not ctx.author.voice:
+    async def play_prefix(self, ctx: commands.Context, *, search_or_url: str):
+        if not ctx.author.voice or not ctx.author.voice.channel:
             await ctx.send("❌ You need to be in a voice channel to use this command!")
             return
 
@@ -125,18 +133,35 @@ class Music(commands.Cog):
 
         try:
             with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:
-                info = ydl.extract_info(url, download=False)
+                if is_url(search_or_url):
+                    info = ydl.extract_info(search_or_url, download=False)
+                else:
+                    info = ydl.extract_info(f"ytsearch:{search_or_url}", download=False)
 
-            URL = info["url"]
+                if not info:
+                    await ctx.send("❌ Could not find a song to play.")
+                    return
 
-            ctx.voice_client.play(discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS))
-            await ctx.send(f"🎵 Now playing: {info['title']}")
+                if "entries" in info:
+                    info = info["entries"][0]
+
+                URL = info.get("url")
+                if not URL:
+                    await ctx.send("❌ Could not find a playable URL.")
+                    return
+
+                if ctx.voice_client:
+                    ctx.voice_client.play(discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS))
+                    await ctx.send(f"🎵 Now playing: {info.get('title')}")
 
         except Exception as e:
             await ctx.send(f"❌ Error playing song: {str(e)}")
 
-    @app_commands.command(name="play", description="Play a song from YouTube")
-    async def play_slash(self, interaction: discord.Interaction, url: str):
+    @app_commands.command(
+        name="play",
+        description="Play a song from YouTube by searching or using a direct URL",
+    )
+    async def play_slash(self, interaction: discord.Interaction, search_or_url: str):
         if not interaction.user.voice:
             await interaction.response.send_message(
                 "❌ You need to be in a voice channel to use this command!"
@@ -154,18 +179,35 @@ class Music(commands.Cog):
                 return
 
         try:
+            await interaction.response.defer()
             with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:
-                info = ydl.extract_info(url, download=False)
+                if is_url(search_or_url):
+                    info = ydl.extract_info(search_or_url, download=False)
+                else:
+                    info = ydl.extract_info(f"ytsearch:{search_or_url}", download=False)
 
-            URL = info["url"]
+                if not info:
+                    await interaction.followup.send("❌ Could not find a song to play.")
+                    return
 
-            interaction.guild.voice_client.play(
-                discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS)
-            )
-            await interaction.response.send_message(f"🎵 Now playing: {info['title']}")
+                if "entries" in info:
+                    info = info["entries"][0]
+
+                URL = info.get("url")
+                if not URL:
+                    await interaction.followup.send("❌ Could not find a playable URL.")
+                    return
+
+                if interaction.guild.voice_client:
+                    interaction.guild.voice_client.play(
+                        discord.FFmpegPCMAudio(URL, **FFMPEG_OPTIONS)
+                    )
+                    await interaction.followup.send(
+                        f"🎵 Now playing: {info.get('title')}"
+                    )
 
         except Exception as e:
-            await interaction.response.send_message(f"❌ Error playing song: {str(e)}")
+            await interaction.followup.send(f"❌ Error playing song: {str(e)}")
 
 
 async def setup(bot: commands.Bot):
