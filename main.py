@@ -1,8 +1,9 @@
 import os
+import platform
+
 import discord
 from discord.ext import commands
 from dotenv import load_dotenv
-import platform
 
 load_dotenv()
 
@@ -97,5 +98,4 @@ if __name__ == "__main__":
     except discord.LoginFailure:
         print("❌ Invalid bot token. Please check your .env file.")
     except Exception as e:
-        print(f"❌ An error occurred: {e}")
         print(f"❌ An error occurred: {e}")

@@ -84,7 +84,7 @@ A comprehensive Discord music bot with advanced queue management, loop modes, au
 
 5. **Run the bot**
    ```bash
-   python bot.py
+   python main.py
    ```
 
 ### Bot Permissions
