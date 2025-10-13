@@ -166,7 +166,3 @@ class Music(commands.Cog):
                 ):
                     await self.player.check_empty_channel(voice_client)
                     break
-
-
-async def setup(bot):
-    await bot.add_cog(Music(bot))
