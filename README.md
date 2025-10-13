@@ -52,6 +52,7 @@ A comprehensive Discord music bot with advanced queue management, loop modes, au
 - Python 3.10 or higher
 - FFmpeg installed on your system
 - Discord Bot Token from Discord Developer Portal
+- **Optional**: `uv` for faster dependency management (recommended)
 
 ### Installation
 
@@ -62,27 +63,39 @@ A comprehensive Discord music bot with advanced queue management, loop modes, au
    cd disco-bot
    ```
 
-2. **Create virtual environment** (recommended)
+2. **Install dependencies**
+
+   **Option A: Using uv (recommended)**
+
+   ```bash
+   uv sync
+   ```
+
+   **Option B: Using pip**
 
    ```bash
    python -m venv .venv
    source .venv/bin/activate  # On Windows: .venv\Scripts\activate
-   ```
-
-3. **Install dependencies**
-
-   ```bash
    pip install -r requirements.txt
    ```
 
-4. **Setup environment variables**
+3. **Setup environment variables**
    Create a `.env` file in the root directory:
 
    ```env
    DISCORD_TOKEN=your_bot_token_here
    ```
 
-5. **Run the bot**
+4. **Run the bot**
+
+   **With uv:**
+
+   ```bash
+   uv run python main.py
+   ```
+
+   **With traditional Python:**
+
    ```bash
    python main.py
    ```
