@@ -52,7 +52,7 @@ A comprehensive Discord music bot with advanced queue management, loop modes, au
 - Python 3.10 or higher
 - FFmpeg installed on your system
 - Discord Bot Token from Discord Developer Portal
-- **Optional**: `uv` for faster dependency management (recommended)
+- **Optional**: `uv` for better dependency management (recommended)
 
 ### Installation
 
