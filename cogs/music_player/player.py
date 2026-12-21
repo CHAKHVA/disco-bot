@@ -12,6 +12,7 @@ from .utils import (
     FFMPEG_OPTIONS_ARGS,
     IDLE_TIMEOUT,
     YDL_OPTIONS,
+    YDL_STREAM_OPTIONS,
     is_url,
 )
 
@@ -47,11 +48,12 @@ class MusicPlayer:
         self, search_or_url: str, requester: discord.Member
     ) -> Song | None:
         try:
+            loop = asyncio.get_event_loop()
+            query = search_or_url if is_url(search_or_url) else f"ytsearch:{search_or_url}"
             with yt_dlp.YoutubeDL(YDL_OPTIONS) as ydl:  # type: ignore
-                if is_url(search_or_url):
-                    info = ydl.extract_info(search_or_url, download=False)
-                else:
-                    info = ydl.extract_info(f"ytsearch:{search_or_url}", download=False)
+                info = await loop.run_in_executor(
+                    None, lambda: ydl.extract_info(query, download=False)
+                )
 
                 if not info:
                     return None
@@ -61,19 +63,36 @@ class MusicPlayer:
                         return None
                     info = info["entries"][0]
 
-                url = info.get("url")
+                webpage_url = info.get("webpage_url") or info.get("url")
                 title = info.get("title", "Unknown Song")
                 duration = info.get("duration")
 
-                if not url:
+                if not webpage_url:
                     return None
 
                 return Song(
                     title=title or "Unknown",
-                    url=url,
+                    url=webpage_url,
                     requester=requester,
                     duration=duration,
                 )
+        except Exception:
+            return None
+
+    async def _get_stream_url(self, url: str) -> str | None:
+        try:
+            loop = asyncio.get_event_loop()
+            with yt_dlp.YoutubeDL(YDL_STREAM_OPTIONS) as ydl:  # type: ignore
+                info = await loop.run_in_executor(
+                    None, lambda: ydl.extract_info(url, download=False)
+                )
+                if not info:
+                    return None
+                if "entries" in info:
+                    info = info["entries"][0] if info["entries"] else None
+                if not info:
+                    return None
+                return info.get("url")
         except Exception:
             return None
 
@@ -107,8 +126,14 @@ class MusicPlayer:
             )
 
         try:
+            stream_url = await self._get_stream_url(next_song.url)
+            if not stream_url:
+                print(f"Could not get stream URL for: {next_song.title}")
+                await self.play_next(voice_client)
+                return
+
             source = discord.FFmpegPCMAudio(
-                next_song.url,
+                stream_url,
                 before_options=FFMPEG_BEFORE_OPTIONS,
                 options=FFMPEG_OPTIONS_ARGS,
             )
@@ -118,9 +143,7 @@ class MusicPlayer:
 
         except Exception as e:
             print(f"Error playing song: {e}")
-            asyncio.run_coroutine_threadsafe(
-                self.play_next(voice_client), self.bot.loop
-            )
+            await self.play_next(voice_client)
 
     async def add_to_queue(self, song: Song, voice_client: discord.VoiceClient) -> bool:
         channel_id = voice_client.channel.id
@@ -138,8 +161,13 @@ class MusicPlayer:
                 )
 
             try:
+                stream_url = await self._get_stream_url(song.url)
+                if not stream_url:
+                    print(f"Could not get stream URL for: {song.title}")
+                    return False
+
                 source = discord.FFmpegPCMAudio(
-                    song.url,
+                    stream_url,
                     before_options=FFMPEG_BEFORE_OPTIONS,
                     options=FFMPEG_OPTIONS_ARGS,
                 )
